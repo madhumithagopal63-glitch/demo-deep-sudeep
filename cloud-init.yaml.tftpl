@@ -1,0 +1,25 @@
+#cloud-config
+
+package_update: true
+packages:
+  - nginx
+
+write_files:
+  - path: /var/www/html/index.html
+    permissions: '0644'
+    encoding: b64
+    content: ${html_base64}
+
+  - path: /var/www/html/style.css
+    permissions: '0644'
+    encoding: b64
+    content: ${css_base64}
+
+  - path: /var/www/html/script.js
+    permissions: '0644'
+    encoding: b64
+    content: ${js_base64}
+
+runcmd:
+  - systemctl enable nginx
+  - systemctl restart nginx
