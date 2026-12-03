@@ -25,6 +25,7 @@ function createMockStorage() {
 function loadAppContext() {
   const storage = createMockStorage();
   const elements = new Map();
+  const listeners = new Map();
 
   const makeEl = (id = '') => ({
     id,
@@ -41,6 +42,10 @@ function loadAppContext() {
       toggle() {}
     },
     addEventListener() {},
+    removeEventListener() {},
+    querySelector() {
+      return null;
+    },
     querySelectorAll() {
       return [];
     }
@@ -48,22 +53,38 @@ function loadAppContext() {
 
   const document = {
     body: makeEl('body'),
+    readyState: 'complete',
     getElementById(id) {
       if (!elements.has(id)) elements.set(id, makeEl(id));
       return elements.get(id);
+    },
+    querySelector() {
+      return null;
     },
     querySelectorAll() {
       return [];
     },
     createElement(tag) {
       return makeEl(tag);
+    },
+    addEventListener(event, handler) {
+      if (!listeners.has(event)) listeners.set(event, []);
+      listeners.get(event).push(handler);
+    },
+    removeEventListener(event, handler) {
+      if (!listeners.has(event)) return;
+      listeners.set(
+        event,
+        listeners.get(event).filter((fn) => fn !== handler)
+      );
     }
   };
 
   const sandbox = {
     window: {
       innerWidth: 1280,
-      addEventListener() {}
+      addEventListener() {},
+      removeEventListener() {}
     },
     document,
     localStorage: storage,
@@ -79,7 +100,7 @@ function loadAppContext() {
   const code = fs.readFileSync(scriptPath, 'utf8');
   vm.runInNewContext(code, sandbox, { filename: 'website/script.js' });
 
-  return { storage, document, elements };
+  return { storage, document, elements, listeners };
 }
 
 test('required website files exist and are non-empty', () => {
