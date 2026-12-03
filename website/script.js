@@ -1,5 +1,5 @@
 /* ==========================================================================
-   ITTechGenie  Trainee Batch Management System
+   ITTechGenie - Trainee Batch Management System
    Client-Side State, Validation, Attendance & LocalStorage Persistence
    ========================================================================== */
 
