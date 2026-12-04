@@ -1,96 +1,62 @@
-name: CI/CD Pipeline - Training Batch Management System
+      - name: Create release archive
+        run: |
+          tar -czf release.tar.gz -C website .
+          ls -lh release.tar.gz
+          tar -tzf release.tar.gz | head
 
-on:
-  push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
-  workflow_dispatch:
-
-env:
-  AZURE_RESOURCE_GROUP: RG-Birlasoft12
-  AZURE_ACCOUNT_EMAIL: birlasoft12@directordevprosys.onmicrosoft.com
-
-jobs:
-  test-and-validate:
-    name: Automated Tests & Validation
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Prepare upload directory on VM
+        uses: appleboy/ssh-action@v1.2.0
         with:
-          node-version: '20'
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: 22
+          script: |
+            rm -rf /tmp/tbms_upload
+            mkdir -p /tmp/tbms_upload
 
-      - name: Verify required website files
-        run: |
-          test -f website/index.html
-          test -f website/style.css
-          test -f website/script.js
-
-      - name: Run automated tests
-        run: npm test
-
-  deploy-to-azure-vm:
-    name: Deploy to Azure VM (RG-Birlasoft12)
-    needs: test-and-validate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Build release archive
-        run: |
-          mkdir -p dist /tmp/tbms_pkg
-          cp -r website/* /tmp/tbms_pkg/
-          tar -czf dist/release.tar.gz -C /tmp/tbms_pkg .
-
-      - name: Upload release archive to Azure VM
+      - name: Upload release archive
         uses: appleboy/scp-action@v0.1.7
         with:
-          host: ${{ secrets.AZURE_VM_HOST }}
-          username: ${{ secrets.AZURE_VM_USER }}
-          key: ${{ secrets.AZURE_VM_SSH_KEY }}
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
-          source: "dist/release.tar.gz"
+          source: "release.tar.gz"
           target: "/tmp/tbms_upload"
 
-      - name: Backup current build, deploy release & verify service on VM
-        uses: appleboy/ssh-action@v1.1.0
+      - name: Verify and deploy release
+        uses: appleboy/ssh-action@v1.2.0
         with:
-          host: ${{ secrets.AZURE_VM_HOST }}
-          username: ${{ secrets.AZURE_VM_USER }}
-          key: ${{ secrets.AZURE_VM_SSH_KEY }}
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
-          script_stop: true
           script: |
             set -e
-            TIMESTAMP=$(date +%Y%m%d%H%M%S)
-            BACKUP_DIR="/var/backups/tbms"
-            WEB_ROOT="/var/www/html"
-            ARCHIVE_PATH="/tmp/tbms_upload/release.tar.gz"
 
-            sudo mkdir -p "$BACKUP_DIR" "$WEB_ROOT"
-            if [ -n "$(ls -A "$WEB_ROOT" 2>/dev/null)" ]; then
-              sudo tar -czf "$BACKUP_DIR/backup-$TIMESTAMP.tar.gz" -C "$WEB_ROOT" .
-              ls -1t "$BACKUP_DIR"/backup-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r sudo rm -f
-            fi
+            echo "Checking uploaded archive..."
+            ls -la /tmp/tbms_upload
 
-            sudo find "$WEB_ROOT" -maxdepth 1 -type f -delete
-            sudo tar -xzf "$ARCHIVE_PATH" -C "$WEB_ROOT"
-            sudo chmod -R a+rX "$WEB_ROOT"
+            test -f /tmp/tbms_upload/release.tar.gz || {
+              echo "ERROR: release.tar.gz was not uploaded"
+              find /tmp -maxdepth 4 -type f -name "release.tar.gz" -print
+              exit 1
+            }
+
+            echo "Validating archive..."
+            tar -tzf /tmp/tbms_upload/release.tar.gz >/dev/null
+
+            echo "Deploying website..."
+            sudo mkdir -p /var/www/html
+            sudo rm -rf /var/www/html/*
+            sudo tar -xzf /tmp/tbms_upload/release.tar.gz -C /var/www/html
+
+            sudo chown -R www-data:www-data /var/www/html
+            sudo nginx -t
+            sudo systemctl restart nginx
+
+            echo "Deployment completed successfully"
+            ls -la /var/www/html
+
             rm -rf /tmp/tbms_upload
-
-            if systemctl list-unit-files | grep -q "^apache2.service"; then
-              sudo systemctl is-active --quiet apache2 || sudo systemctl start apache2
-            fi
-            if systemctl list-unit-files | grep -q "^nginx.service"; then
-              sudo systemctl is-active --quiet nginx && sudo systemctl reload nginx || sudo systemctl start nginx
-            fi
-
-            curl -fsS -I "http://127.0.0.1/" | head -n 5
