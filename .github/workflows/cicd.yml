@@ -73,6 +73,7 @@ jobs:
             TIMESTAMP=$(date +%Y%m%d%H%M%S)
             BACKUP_DIR="/var/backups/tbms"
             WEB_ROOT="/var/www/html"
+            ARCHIVE_PATH="/tmp/tbms_upload/release.tar.gz"
 
             sudo mkdir -p "$BACKUP_DIR" "$WEB_ROOT"
             if [ -n "$(ls -A "$WEB_ROOT" 2>/dev/null)" ]; then
@@ -81,8 +82,8 @@ jobs:
             fi
 
             sudo find "$WEB_ROOT" -maxdepth 1 -type f -delete
-            sudo tar -xzf /tmp/tbms_upload/dist/release.tar.gz -C "$WEB_ROOT" || sudo tar -xzf /tmp/tbms_upload/release.tar.gz -C "$WEB_ROOT"
-            sudo chmod -R 644 "$WEB_ROOT"/*
+            sudo tar -xzf "$ARCHIVE_PATH" -C "$WEB_ROOT"
+            sudo chmod -R a+rX "$WEB_ROOT"
             rm -rf /tmp/tbms_upload
 
             if systemctl list-unit-files | grep -q "^apache2.service"; then
