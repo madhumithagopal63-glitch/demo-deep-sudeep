@@ -1,4 +1,4 @@
-      - name: Create release archive
+      - name: CI/CD Pipeline - Training Batch Management System
         run: |
           tar -czf release.tar.gz -C website .
           ls -lh release.tar.gz
